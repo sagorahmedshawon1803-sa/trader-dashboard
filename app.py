@@ -22,30 +22,72 @@ page = st.sidebar.selectbox(
 
 st.sidebar.caption("Educational analysis only. Not investment advice.")
 
+COMPANIES = {
+    "Apple": "AAPL",
+    "Microsoft": "MSFT",
+    "Google": "GOOGL",
+    "Amazon": "AMZN",
+    "NVIDIA": "NVDA"
+}
+
+
 @st.cache_data(ttl=300)
-def get_stock_data(symbol, period):
+def get_stock_data(symbol, period="3mo"):
     stock = yf.Ticker(symbol)
-    data = stock.history(period=period, interval="1d", auto_adjust=True)
-    return data
+    return stock.history(
+        period=period,
+        interval="1d",
+        auto_adjust=True
+    )
+
+
+@st.cache_data(ttl=300)
+def get_screener_data():
+    rows = []
+
+    for company, symbol in COMPANIES.items():
+        try:
+            data = get_stock_data(symbol, "5d")
+
+            if len(data) >= 2:
+                latest = float(data["Close"].iloc[-1])
+                previous = float(data["Close"].iloc[-2])
+
+                change = latest - previous
+                change_pct = (
+                    change / previous * 100
+                    if previous else 0
+                )
+
+                rows.append({
+                    "Company": company,
+                    "Symbol": symbol,
+                    "Latest Close (USD)": round(latest, 2),
+                    "Daily Change (USD)": round(change, 2),
+                    "Daily Change (%)": round(change_pct, 2)
+                })
+
+        except Exception:
+            continue
+
+    return pd.DataFrame(rows)
+
 
 if page == "Dashboard":
+
     st.header("Stock Market Overview")
 
-    symbols = {
-        "Apple": "AAPL",
-        "Microsoft": "MSFT",
-        "Google": "GOOGL",
-        "Amazon": "AMZN",
-        "NVIDIA": "NVDA"
-    }
+    company = st.selectbox(
+        "Select Company",
+        list(COMPANIES.keys())
+    )
 
-    company = st.selectbox("Select Company", list(symbols.keys()))
     period = st.selectbox(
         "Select Time Period",
         ["1mo", "3mo", "6mo", "1y", "2y"]
     )
 
-    symbol = symbols[company]
+    symbol = COMPANIES[company]
 
     with st.spinner("Loading market data..."):
         try:
@@ -53,15 +95,17 @@ if page == "Dashboard":
 
             if data.empty:
                 st.warning("No market data available.")
+
             else:
                 latest = data.iloc[-1]
                 previous = data.iloc[-2] if len(data) > 1 else latest
 
                 price = float(latest["Close"])
                 change = price - float(previous["Close"])
+
                 change_pct = (
-                    (change / float(previous["Close"])) * 100
-                    if float(previous["Close"]) != 0 else 0
+                    change / float(previous["Close"]) * 100
+                    if float(previous["Close"]) else 0
                 )
 
                 col1, col2, col3 = st.columns(3)
@@ -84,31 +128,104 @@ if page == "Dashboard":
                     yaxis_title="Price (USD)"
                 )
 
-                st.plotly_chart(chart, use_container_width=True)
+                st.plotly_chart(chart, width="stretch")
 
                 st.subheader("Historical Data")
-                st.dataframe(data.tail(10), use_container_width=True)
-
-                st.caption(
-                    "Data provided by Yahoo Finance via yfinance. "
-                    "Data may be delayed or unavailable."
+                st.dataframe(
+                    data.tail(10),
+                    width="stretch"
                 )
 
         except Exception as error:
             st.error("Unable to load market data.")
             st.caption(str(error))
 
+
 elif page == "Stock Screener":
-    st.header("Stock Screener")
-    st.info("Stock screening features will be added next.")
+
+    st.header("🔎 Stock Screener")
+
+    st.write(
+        "Compare the latest available closing prices "
+        "of selected companies."
+    )
+
+    if st.button("Refresh Stock Data"):
+        get_screener_data.clear()
+
+    with st.spinner("Loading stock information..."):
+        try:
+            screener = get_screener_data()
+
+            if screener.empty:
+                st.warning("No stock data available right now.")
+
+            else:
+                search = st.text_input(
+                    "Search Company or Symbol"
+                )
+
+                if search:
+                    screener = screener[
+                        screener["Company"].str.contains(
+                            search, case=False
+                        )
+                        | screener["Symbol"].str.contains(
+                            search, case=False
+                        )
+                    ]
+
+                st.metric(
+                    "Companies Available",
+                    len(screener)
+                )
+
+                st.dataframe(
+                    screener,
+                    width="stretch",
+                    hide_index=True
+                )
+
+                st.subheader("Daily Percentage Change")
+
+                if not screener.empty:
+                    chart = px.bar(
+                        screener,
+                        x="Symbol",
+                        y="Daily Change (%)",
+                        color="Daily Change (%)",
+                        title="Daily Stock Price Change"
+                    )
+
+                    st.plotly_chart(
+                        chart,
+                        width="stretch"
+                    )
+
+        except Exception:
+            st.error("Unable to load screener data.")
+
 
 elif page == "Market News":
-    st.header("Market News")
-    st.info("Market news features will be added next.")
+
+    st.header("📰 Market News")
+    st.info("Market News features will be added next.")
+
 
 elif page == "Risk Analysis":
-    st.header("Risk Analysis")
+
+    st.header("📉 Risk Analysis")
     st.info("Educational risk analysis features will be added next.")
 
+
 st.divider()
-st.caption("Educational analysis only. No trading or order execution.")
+
+st.caption(
+    "Data provided by Yahoo Finance via yfinance. "
+    "Data may be delayed or unavailable."
+)
+
+st.caption(
+    "Educational analysis only. "
+    "No trading or order execution."
+)
