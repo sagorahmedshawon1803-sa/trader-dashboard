@@ -1,4 +1,5 @@
-﻿
+﻿from datetime import date, timedelta
+import requests
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -72,7 +73,30 @@ def get_screener_data():
 
     return pd.DataFrame(rows)
 
+@st.cache_data(ttl=600)
+def get_market_news(symbol):
+    api_key = st.secrets["FINNHUB_API_KEY"]
 
+    today = date.today()
+    from_date = today - timedelta(days=7)
+
+    url = "https://finnhub.io/api/v1/company-news"
+
+    params = {
+        "symbol": symbol,
+        "from": from_date.isoformat(),
+        "to": today.isoformat(),
+        "token": api_key
+    }
+
+    response = requests.get(
+        url,
+        params=params,
+        timeout=20
+    )
+
+    response.raise_for_status()
+    return response.json()
 if page == "Dashboard":
 
     st.header("Stock Market Overview")
@@ -208,9 +232,70 @@ elif page == "Stock Screener":
 
 elif page == "Market News":
 
-    st.header("📰 Market News")
-    st.info("Market News features will be added next.")
+    st.header("📰 Real Market News")
 
+    company = st.selectbox(
+        "Select Company",
+        list(COMPANIES.keys())
+    )
+
+    symbol = COMPANIES[company]
+
+    if st.button("Refresh News"):
+        get_market_news.clear()
+
+    try:
+        with st.spinner("Loading latest news..."):
+
+            news_items = get_market_news(symbol)
+
+        if not news_items:
+            st.warning("No news available for this company.")
+
+        else:
+            st.success(
+                f"{len(news_items)} news articles found."
+            )
+
+            for item in news_items[:20]:
+
+                st.subheader(
+                    item.get("headline", "No headline")
+                )
+
+                st.caption(
+                    f"Source: {item.get('source', 'Unknown')}"
+                )
+
+                timestamp = item.get("datetime")
+
+                if timestamp:
+                    published = pd.to_datetime(
+                        timestamp,
+                        unit="s",
+                        utc=True
+                    )
+
+                    st.caption(
+                        "Published: " +
+                        published.strftime("%Y-%m-%d %H:%M UTC")
+                    )
+
+                st.write(item.get("summary", ""))
+
+                news_url = item.get("url")
+
+                if news_url:
+                    st.link_button(
+                        "Read Full News",
+                        news_url
+                    )
+
+                st.divider()
+
+    except Exception as error:
+        st.error("Unable to load market news.")
+        st.caption(str(error))
 
 elif page == "Risk Analysis":
 
